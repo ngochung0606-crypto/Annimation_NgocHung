@@ -20,7 +20,7 @@ Blueprint tạo một Render Free Web Service; cơ sở dữ liệu PostgreSQL �
 1. Đưa mã nguồn lên một Git repository riêng tư, không công khai.
 2. Tạo một project PostgreSQL trên Neon Free ở cùng region với ứng dụng Render (Ohio theo Blueprint hiện tại); lưu connection string dạng pooled, có `sslmode=require`, và giữ bí mật.
 3. Tạo Blueprint từ repository trên Render. Chỉ tạo Web Service Free; xác nhận không có dịch vụ trả phí trước khi tiếp tục.
-4. Trong Environment của Render, nhập `DATABASE_URL` bằng connection string Neon, `ADMIN_USERNAME` và mật khẩu mạnh duy nhất cho quản trị viên. Render tự tạo `SESSION_SECRET`. Không gửi các giá trị bí mật qua cuộc trò chuyện hoặc đưa chúng vào Git.
+4. Trong Environment của Render, nhập `DATABASE_URL` bằng connection string Neon. Blueprint đặt tên đăng nhập là `admin` và tự tạo mật khẩu quản trị ngẫu nhiên cùng `SESSION_SECRET`; lưu mật khẩu từ Render vào trình quản lý mật khẩu an toàn sau khi tạo. Không gửi các giá trị bí mật qua cuộc trò chuyện hoặc đưa chúng vào Git.
 5. Không cấu hình `GEMINI_API_KEY` để tránh gửi nội dung tới Gemini hoặc phát sinh phí AI.
 6. Sau khi triển khai, mở URL do Render cấp; endpoint `/health` dùng để kiểm tra tình trạng dịch vụ.
 
