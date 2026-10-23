@@ -1,6 +1,6 @@
 # Niềm Tin Số Đông Giang
 
-Ứng dụng web gồm các chức năng gửi tin báo ẩn danh, cẩm nang và trạm quản trị. Khách truy cập không cần tài khoản; trạm quản trị dùng một tài khoản cấu hình qua biến môi trường. Tin báo và phiên đăng nhập trên môi trường triển khai được lưu trong PostgreSQL để nhiều người có thể truy cập đồng thời.
+Ứng dụng web gồm các chức năng gửi tin báo ẩn danh, cẩm nang và trạm quản trị. Khách truy cập không cần tài khoản; trạm quản trị hỗ trợ một quản trị viên chính và các tài khoản cán bộ có quyền giới hạn. Tin báo, tài khoản và phiên đăng nhập trên môi trường triển khai được lưu trong PostgreSQL để nhiều người có thể truy cập đồng thời.
 
 ## Chạy trên máy để phát triển
 
@@ -41,9 +41,10 @@ Blueprint không tự triển khai commit mới (`autoDeploy: false`). Sau khi k
 - Các tin báo có sẵn trong ZIP **không được tự động chuyển** lên PostgreSQL. Cơ sở dữ liệu mới bắt đầu với sổ tin báo trống.
 - Cẩm nang ban đầu có thể được nạp vào PostgreSQL một lần từ `data/handbook.json`; những chỉnh sửa sau đó được lưu tại cơ sở dữ liệu.
 - Tin báo mới gửi từ ứng dụng sẽ được lưu bền vững trong PostgreSQL và chỉ tài khoản quản trị đã đăng nhập mới xem, sửa hoặc xóa được.
+- Tài khoản cán bộ chỉ xem thống kê tổng hợp và cẩm nang; không được xem nội dung tin báo hoặc sửa tài liệu. Quản trị viên chính tạo, khóa/mở khóa và đặt lại mật khẩu tài khoản cán bộ.
+- Mật khẩu tài khoản được lưu dưới dạng băm có salt. Mật khẩu tạm do hệ thống tạo chỉ hiển thị một lần và người dùng phải đổi mật khẩu trước khi tiếp tục. Quản trị viên chính và cán bộ đều có thể tự đổi mật khẩu. Tài khoản và đổi mật khẩu cần PostgreSQL; tài khoản chính ban đầu được tạo từ `ADMIN_USERNAME`/`ADMIN_PASSWORD` khi cơ sở dữ liệu chưa có quản trị viên.
 - Khi được cấu hình, nội dung trò chuyện và tin báo được gửi tới Gemini API để tạo phản hồi/phân loại; hãy xem điều khoản và chính sách xử lý dữ liệu của Google trước khi đưa thông tin thật vào dịch vụ.
 - Trước khi dùng với thông tin thật của học sinh hoặc người dân, đơn vị vận hành cần chuyển sang hosting/database bền vững có sao lưu và rà soát quyền xử lý, thông báo quyền riêng tư, việc gửi nội dung cho nhà cung cấp AI, thời hạn lưu/xóa dữ liệu và quyền truy cập. Không coi tính năng ẩn danh của biểu mẫu là biện pháp bảo đảm ẩn danh tuyệt đối.
-- `ADMIN_USERNAME`/`ADMIN_PASSWORD` hiện cấu hình một tài khoản quản trị dùng chung; ứng dụng chưa có tài khoản riêng cho từng cán bộ hay chức năng phân quyền.
 
 ## Kiểm tra mã nguồn
 

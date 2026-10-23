@@ -3,16 +3,36 @@ import path from 'path';
 import fs from 'fs';
 import dotenv from 'dotenv';
 import { fileURLToPath } from 'url';
-import { randomBytes } from 'crypto';
+import { randomBytes, scrypt as scryptCallback, timingSafeEqual } from 'crypto';
 import session from 'express-session';
 import connectPgSimple from 'connect-pg-simple';
 import { rateLimit } from 'express-rate-limit';
 import { Pool } from 'pg';
 import { GoogleGenAI } from '@google/genai';
 
+type UserRole = 'owner' | 'staff';
+
+interface AuthenticatedUser {
+  id?: string;
+  username: string;
+  role: UserRole;
+  mustChangePassword: boolean;
+  sessionVersion: number;
+}
+
 declare module 'express-session' {
   interface SessionData {
     isAdmin?: boolean;
+    userId?: string;
+    username?: string;
+    role?: UserRole;
+    sessionVersion?: number;
+  }
+}
+
+declare module 'express-serve-static-core' {
+  interface Request {
+    authUser?: AuthenticatedUser;
   }
 }
 
@@ -34,10 +54,37 @@ const KNOWLEDGE_DIR = path.resolve(__dirname, 'data/knowledge_base');
 const REPORTS_FILE = path.resolve(__dirname, 'data/reports.json');
 const HANDBOOK_FILE = path.resolve(__dirname, 'data/handbook.json');
 
+function derivePasswordHash(password: string, salt: string) {
+  return new Promise<Buffer>((resolve, reject) => {
+    scryptCallback(password, salt, 64, (error, derivedKey) => {
+      if (error) return reject(error);
+      resolve(derivedKey);
+    });
+  });
+}
+
+async function hashPassword(password: string) {
+  const salt = randomBytes(16).toString('hex');
+  const passwordHash = await derivePasswordHash(password, salt);
+  return { salt, hash: passwordHash.toString('hex') };
+}
+
+async function verifyPassword(password: string, salt: string, expectedHash: string) {
+  const actualHash = await derivePasswordHash(password, salt);
+  const expected = Buffer.from(expectedHash, 'hex');
+  return actualHash.length === expected.length && timingSafeEqual(actualHash, expected);
+}
+
+function generateTemporaryPassword() {
+  return randomBytes(24).toString('base64url');
+}
+
 if (!ADMIN_USERNAME || !ADMIN_PASSWORD) {
   throw new Error('ADMIN_USERNAME and ADMIN_PASSWORD must be configured.');
 }
-if (ADMIN_PASSWORD.length < 14) {
+const OWNER_USERNAME = ADMIN_USERNAME.trim().toLowerCase();
+const OWNER_PASSWORD = ADMIN_PASSWORD;
+if (OWNER_PASSWORD.length < 14) {
   throw new Error('ADMIN_PASSWORD must contain at least 14 characters.');
 }
 if (IS_PRODUCTION && (!DATABASE_URL || !process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 32)) {
@@ -164,13 +211,94 @@ function saveLocalReports(reports: any[]) {
   fs.writeFileSync(REPORTS_FILE, JSON.stringify(reports, null, 2), 'utf-8');
 }
 
-function requireAdmin(
+function requireAuthenticated(
   req: express.Request,
   res: express.Response,
   next: express.NextFunction
 ) {
-  if (req.session.isAdmin) return next();
-  return res.status(401).json({ error: 'Yêu cầu đăng nhập quản trị viên' });
+  if (!database) {
+    if (req.session.isAdmin) {
+      req.authUser = {
+        username: req.session.username || ADMIN_USERNAME || 'admin',
+        role: 'owner',
+        mustChangePassword: false,
+        sessionVersion: req.session.sessionVersion || 0
+      };
+      return next();
+    }
+    return res.status(401).json({ error: 'Yêu cầu đăng nhập' });
+  }
+
+  if (!req.session.userId || req.session.sessionVersion === undefined) {
+    return res.status(401).json({ error: 'Yêu cầu đăng nhập' });
+  }
+
+  void database.query(
+    `SELECT id, username, role, is_active, must_change_password, session_version
+     FROM app_users
+     WHERE id = $1`,
+    [req.session.userId]
+  ).then(({ rows }) => {
+    const user = rows[0];
+    if (!user || !user.is_active || user.session_version !== req.session.sessionVersion) {
+      return res.status(401).json({ error: 'Phiên đăng nhập đã hết hạn hoặc tài khoản đã bị khóa' });
+    }
+
+    req.authUser = {
+      id: String(user.id),
+      username: user.username,
+      role: user.role,
+      mustChangePassword: user.must_change_password,
+      sessionVersion: user.session_version
+    };
+    return next();
+  }).catch((error) => {
+    console.error('Error checking authenticated user:', error);
+    return res.status(500).json({ error: 'Không thể xác minh phiên đăng nhập' });
+  });
+}
+
+function requireReadyUser(
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction
+) {
+  return requireAuthenticated(req, res, () => {
+    if (req.authUser?.mustChangePassword) {
+      return res.status(403).json({ error: 'Đổi mật khẩu tạm thời trước khi tiếp tục', code: 'PASSWORD_CHANGE_REQUIRED' });
+    }
+    return next();
+  });
+}
+
+function requireOwner(
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction
+) {
+  return requireReadyUser(req, res, () => {
+    if (req.authUser?.role !== 'owner') {
+      return res.status(403).json({ error: 'Chỉ quản trị viên chính được thực hiện thao tác này' });
+    }
+    return next();
+  });
+}
+
+function createUserSession(req: express.Request, user: AuthenticatedUser) {
+  return new Promise<void>((resolve, reject) => {
+    req.session.regenerate((error) => {
+      if (error) return reject(error);
+      req.session.userId = user.id;
+      req.session.username = user.username;
+      req.session.role = user.role;
+      req.session.sessionVersion = user.sessionVersion;
+      req.session.isAdmin = user.role === 'owner';
+      req.session.save((saveError) => {
+        if (saveError) return reject(saveError);
+        resolve();
+      });
+    });
+  });
 }
 
 const adminLoginLimiter = rateLimit({
@@ -253,7 +381,7 @@ app.get('/api/handbook', async (req, res) => {
 });
 
 // Quản trị viên cập nhật tài liệu Cẩm nang và tri thức Trợ lý ảo
-app.post('/api/handbook', requireAdmin, async (req, res) => {
+app.post('/api/handbook', requireOwner, async (req, res) => {
   const { cards, customNotes, documents } = req.body;
   if (!Array.isArray(cards)) {
     return res.status(400).json({ error: 'Dữ liệu cẩm nang không hợp lệ' });
@@ -274,7 +402,7 @@ app.post('/api/handbook', requireAdmin, async (req, res) => {
 });
 
 // Thêm mới tài liệu chiến dịch
-app.post('/api/documents', requireAdmin, async (req, res) => {
+app.post('/api/documents', requireOwner, async (req, res) => {
   const { title, type, url, description } = req.body;
   if (!title || !url) {
     return res.status(400).json({ error: 'Tiêu đề và đường dẫn tài liệu là bắt buộc' });
@@ -300,7 +428,7 @@ app.post('/api/documents', requireAdmin, async (req, res) => {
 });
 
 // Chỉnh sửa tài liệu chiến dịch
-app.put('/api/documents/:id', requireAdmin, async (req, res) => {
+app.put('/api/documents/:id', requireOwner, async (req, res) => {
   const { id } = req.params;
   const { title, type, url, description } = req.body;
   try {
@@ -327,7 +455,7 @@ app.put('/api/documents/:id', requireAdmin, async (req, res) => {
 });
 
 // Xóa tài liệu chiến dịch
-app.delete('/api/documents/:id', requireAdmin, async (req, res) => {
+app.delete('/api/documents/:id', requireOwner, async (req, res) => {
   const { id } = req.params;
   try {
     const current = await getStoredHandbook();
@@ -342,7 +470,7 @@ app.delete('/api/documents/:id', requireAdmin, async (req, res) => {
 });
 
 // Khôi phục Cẩm nang chuẩn Chiến dịch 2026
-app.post('/api/handbook/reset', requireAdmin, async (req, res) => {
+app.post('/api/handbook/reset', requireOwner, async (req, res) => {
   try {
     await saveStoredHandbook(DEFAULT_HANDBOOK);
     return res.json({ success: true, message: 'Đã khôi phục cẩm nang chuẩn Chiến dịch 2026', data: DEFAULT_HANDBOOK });
@@ -500,36 +628,126 @@ Quy ước cấp độ:
   }
 });
 
-app.get('/api/admin/session', (req, res) => {
-  return res.json({ authenticated: req.session.isAdmin === true });
-});
-
-app.post('/api/admin/verify', adminLoginLimiter, (req, res) => {
-  const { username, password } = req.body;
-  if (username !== ADMIN_USERNAME || password !== ADMIN_PASSWORD) {
-    return res.status(401).json({ success: false, error: 'Tên đăng nhập hoặc mật khẩu không chính xác' });
-  }
-
-  req.session.regenerate((error) => {
-    if (error) {
-      console.error('Error creating admin session:', error);
-      return res.status(500).json({ success: false, error: 'Không thể tạo phiên đăng nhập' });
-    }
-    req.session.isAdmin = true;
-    req.session.save((saveError) => {
-      if (saveError) {
-        console.error('Error saving admin session:', saveError);
-        return res.status(500).json({ success: false, error: 'Không thể lưu phiên đăng nhập' });
-      }
-      return res.json({ success: true });
-    });
+app.get('/api/admin/session', requireAuthenticated, (req, res) => {
+  return res.json({
+    authenticated: true,
+    username: req.authUser?.username,
+    role: req.authUser?.role,
+    mustChangePassword: req.authUser?.mustChangePassword
   });
 });
 
-app.post('/api/admin/logout', requireAdmin, (req, res) => {
+app.post('/api/admin/verify', adminLoginLimiter, async (req, res) => {
+  const username = typeof req.body.username === 'string' ? req.body.username.trim().toLowerCase() : '';
+  const password = typeof req.body.password === 'string' ? req.body.password : '';
+  if (!username || !password) {
+    return res.status(400).json({ success: false, error: 'Tên đăng nhập và mật khẩu là bắt buộc' });
+  }
+
+  try {
+    let user: AuthenticatedUser;
+    if (database) {
+      const result = await database.query(
+        `SELECT id, username, role, is_active, must_change_password, session_version, password_salt, password_hash
+         FROM app_users
+         WHERE username = $1`,
+        [username]
+      );
+      const storedUser = result.rows[0];
+      if (
+        !storedUser ||
+        !storedUser.is_active ||
+        !await verifyPassword(password, storedUser.password_salt, storedUser.password_hash)
+      ) {
+        return res.status(401).json({ success: false, error: 'Tên đăng nhập hoặc mật khẩu không chính xác' });
+      }
+      user = {
+        id: String(storedUser.id),
+        username: storedUser.username,
+        role: storedUser.role,
+        mustChangePassword: storedUser.must_change_password,
+        sessionVersion: storedUser.session_version
+      };
+    } else {
+      if (username !== OWNER_USERNAME || password !== OWNER_PASSWORD) {
+        return res.status(401).json({ success: false, error: 'Tên đăng nhập hoặc mật khẩu không chính xác' });
+      }
+      user = {
+        username,
+        role: 'owner',
+        mustChangePassword: false,
+        sessionVersion: 0
+      };
+    }
+
+    await createUserSession(req, user);
+    return res.json({
+      success: true,
+      user: {
+        username: user.username,
+        role: user.role,
+        mustChangePassword: user.mustChangePassword
+      }
+    });
+  } catch (error) {
+    console.error('Error creating authenticated session:', error);
+    return res.status(500).json({ success: false, error: 'Không thể tạo phiên đăng nhập' });
+  }
+});
+
+app.post('/api/admin/change-password', requireAuthenticated, async (req, res) => {
+  const currentPassword = typeof req.body.currentPassword === 'string' ? req.body.currentPassword : '';
+  const newPassword = typeof req.body.newPassword === 'string' ? req.body.newPassword : '';
+  if (newPassword.length < 14) {
+    return res.status(400).json({ error: 'Mật khẩu mới phải có ít nhất 14 ký tự' });
+  }
+  if (currentPassword === newPassword) {
+    return res.status(400).json({ error: 'Mật khẩu mới phải khác mật khẩu hiện tại' });
+  }
+  if (!database || !req.authUser?.id) {
+    return res.status(503).json({ error: 'Đổi mật khẩu cần cơ sở dữ liệu được cấu hình' });
+  }
+
+  try {
+    const current = await database.query(
+      'SELECT password_salt, password_hash FROM app_users WHERE id = $1 AND is_active = TRUE',
+      [req.authUser.id]
+    );
+    const storedUser = current.rows[0];
+    if (!storedUser || !await verifyPassword(currentPassword, storedUser.password_salt, storedUser.password_hash)) {
+      return res.status(400).json({ error: 'Mật khẩu hiện tại không chính xác' });
+    }
+
+    const updated = await hashPassword(newPassword);
+    const result = await database.query(
+      `UPDATE app_users
+       SET password_salt = $1,
+           password_hash = $2,
+           must_change_password = FALSE,
+           session_version = session_version + 1
+       WHERE id = $3 AND is_active = TRUE
+       RETURNING session_version`,
+      [updated.salt, updated.hash, req.authUser.id]
+    );
+    if (!result.rows[0]) return res.status(401).json({ error: 'Tài khoản không còn hoạt động' });
+
+    req.session.sessionVersion = result.rows[0].session_version;
+    req.authUser.mustChangePassword = false;
+    req.authUser.sessionVersion = result.rows[0].session_version;
+    await new Promise<void>((resolve, reject) => {
+      req.session.save((error) => error ? reject(error) : resolve());
+    });
+    return res.json({ success: true });
+  } catch (error) {
+    console.error('Error changing account password:', error);
+    return res.status(500).json({ error: 'Không thể đổi mật khẩu lúc này' });
+  }
+});
+
+app.post('/api/admin/logout', (req, res) => {
   req.session.destroy((error) => {
     if (error) {
-      console.error('Error ending admin session:', error);
+      console.error('Error ending authenticated session:', error);
       return res.status(500).json({ error: 'Không thể kết thúc phiên đăng nhập' });
     }
     res.clearCookie('niemtin.sid', {
@@ -541,7 +759,125 @@ app.post('/api/admin/logout', requireAdmin, (req, res) => {
   });
 });
 
-app.get('/api/reports', requireAdmin, async (req, res) => {
+app.get('/api/admin/stats', requireReadyUser, async (req, res) => {
+  try {
+    if (database) {
+      const result = await database.query(`
+        SELECT
+          COUNT(*)::int AS total,
+          COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '30 days')::int AS last_30_days,
+          COUNT(*) FILTER (WHERE level = 'ĐỎ')::int AS red,
+          COUNT(*) FILTER (WHERE level = 'VÀNG')::int AS yellow,
+          COUNT(*) FILTER (WHERE level = 'XANH')::int AS green,
+          COUNT(*) FILTER (WHERE status = 'Chờ xử lý')::int AS pending
+        FROM reports
+      `);
+      return res.json(result.rows[0]);
+    }
+
+    const reports = await getStoredReports();
+    return res.json({
+      total: reports.length,
+      last_30_days: reports.length,
+      red: reports.filter((report) => report.level === 'ĐỎ').length,
+      yellow: reports.filter((report) => report.level === 'VÀNG').length,
+      green: reports.filter((report) => report.level === 'XANH').length,
+      pending: reports.filter((report) => report.status === 'Chờ xử lý').length
+    });
+  } catch (error) {
+    console.error('Error reading aggregate report statistics:', error);
+    return res.status(500).json({ error: 'Không thể tải thống kê' });
+  }
+});
+
+app.get('/api/admin/users', requireOwner, async (_req, res) => {
+  if (!database) return res.status(503).json({ error: 'Quản lý tài khoản cần cơ sở dữ liệu được cấu hình' });
+  try {
+    const result = await database.query(
+      `SELECT id, username, is_active, must_change_password, created_at
+       FROM app_users
+       WHERE role = 'staff'
+       ORDER BY created_at DESC, id DESC`
+    );
+    return res.json({ users: result.rows });
+  } catch (error) {
+    console.error('Error reading staff accounts:', error);
+    return res.status(500).json({ error: 'Không thể tải danh sách tài khoản' });
+  }
+});
+
+app.post('/api/admin/users', requireOwner, async (req, res) => {
+  if (!database) return res.status(503).json({ error: 'Quản lý tài khoản cần cơ sở dữ liệu được cấu hình' });
+  const username = typeof req.body.username === 'string' ? req.body.username.trim().toLowerCase() : '';
+  if (!/^[a-z0-9][a-z0-9._-]{2,31}$/.test(username)) {
+    return res.status(400).json({ error: 'Tên đăng nhập phải dài 3–32 ký tự và chỉ gồm chữ thường, số, dấu chấm, gạch dưới hoặc gạch nối' });
+  }
+
+  try {
+    const temporaryPassword = generateTemporaryPassword();
+    const credentials = await hashPassword(temporaryPassword);
+    const result = await database.query(
+      `INSERT INTO app_users (username, password_salt, password_hash, role, is_active, must_change_password)
+       VALUES ($1, $2, $3, 'staff', TRUE, TRUE)
+       RETURNING id, username, is_active, must_change_password, created_at`,
+      [username, credentials.salt, credentials.hash]
+    );
+    return res.status(201).json({ success: true, user: result.rows[0], temporaryPassword });
+  } catch (error) {
+    if (typeof error === 'object' && error !== null && 'code' in error && error.code === '23505') {
+      return res.status(409).json({ error: 'Tên đăng nhập đã được sử dụng' });
+    }
+    console.error('Error creating staff account:', error);
+    return res.status(500).json({ error: 'Không thể tạo tài khoản phụ' });
+  }
+});
+
+app.patch('/api/admin/users/:id/status', requireOwner, async (req, res) => {
+  if (!database) return res.status(503).json({ error: 'Quản lý tài khoản cần cơ sở dữ liệu được cấu hình' });
+  if (typeof req.body.isActive !== 'boolean') {
+    return res.status(400).json({ error: 'Trạng thái tài khoản không hợp lệ' });
+  }
+  try {
+    const result = await database.query(
+      `UPDATE app_users
+       SET is_active = $1,
+           session_version = session_version + 1
+       WHERE id = $2 AND role = 'staff'
+       RETURNING id, username, is_active, must_change_password, created_at`,
+      [req.body.isActive, req.params.id]
+    );
+    if (!result.rows[0]) return res.status(404).json({ error: 'Không tìm thấy tài khoản phụ' });
+    return res.json({ success: true, user: result.rows[0] });
+  } catch (error) {
+    console.error('Error changing staff account status:', error);
+    return res.status(500).json({ error: 'Không thể cập nhật trạng thái tài khoản' });
+  }
+});
+
+app.post('/api/admin/users/:id/reset-password', requireOwner, async (req, res) => {
+  if (!database) return res.status(503).json({ error: 'Quản lý tài khoản cần cơ sở dữ liệu được cấu hình' });
+  try {
+    const temporaryPassword = generateTemporaryPassword();
+    const credentials = await hashPassword(temporaryPassword);
+    const result = await database.query(
+      `UPDATE app_users
+       SET password_salt = $1,
+           password_hash = $2,
+           must_change_password = TRUE,
+           session_version = session_version + 1
+       WHERE id = $3 AND role = 'staff'
+       RETURNING id, username, is_active, must_change_password, created_at`,
+      [credentials.salt, credentials.hash, req.params.id]
+    );
+    if (!result.rows[0]) return res.status(404).json({ error: 'Không tìm thấy tài khoản phụ' });
+    return res.json({ success: true, user: result.rows[0], temporaryPassword });
+  } catch (error) {
+    console.error('Error resetting staff password:', error);
+    return res.status(500).json({ error: 'Không thể đặt lại mật khẩu tài khoản' });
+  }
+});
+
+app.get('/api/reports', requireOwner, async (req, res) => {
   try {
     return res.json({ reports: await getStoredReports() });
   } catch (error) {
@@ -550,7 +886,7 @@ app.get('/api/reports', requireAdmin, async (req, res) => {
   }
 });
 
-app.put('/api/reports/:id', requireAdmin, async (req, res) => {
+app.put('/api/reports/:id', requireOwner, async (req, res) => {
   const { id } = req.params;
   const { level, action, status } = req.body;
   try {
@@ -585,7 +921,7 @@ app.put('/api/reports/:id', requireAdmin, async (req, res) => {
   }
 });
 
-app.delete('/api/reports/:id', requireAdmin, async (req, res) => {
+app.delete('/api/reports/:id', requireOwner, async (req, res) => {
   const { id } = req.params;
   try {
     if (database) {
@@ -630,7 +966,38 @@ async function startServer() {
         action TEXT NOT NULL,
         status TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS app_users (
+        id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+        username TEXT NOT NULL UNIQUE,
+        password_salt TEXT NOT NULL,
+        password_hash TEXT NOT NULL,
+        role TEXT NOT NULL CHECK (role IN ('owner', 'staff')),
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        must_change_password BOOLEAN NOT NULL DEFAULT FALSE,
+        session_version INTEGER NOT NULL DEFAULT 0,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
     `);
+    await database.query(
+      `CREATE UNIQUE INDEX IF NOT EXISTS app_users_single_owner_idx
+       ON app_users (role)
+       WHERE role = 'owner'`
+    );
+
+    const existingOwner = await database.query("SELECT id FROM app_users WHERE role = 'owner' LIMIT 1");
+    if (existingOwner.rowCount === 0) {
+      const ownerCredentials = await hashPassword(OWNER_PASSWORD);
+      await database.query(
+        `INSERT INTO app_users (username, password_salt, password_hash, role)
+         VALUES ($1, $2, $3, 'owner')
+         ON CONFLICT (username) DO NOTHING`,
+        [OWNER_USERNAME, ownerCredentials.salt, ownerCredentials.hash]
+      );
+      const seededOwner = await database.query("SELECT id FROM app_users WHERE role = 'owner' LIMIT 1");
+      if (seededOwner.rowCount === 0) {
+        throw new Error('Unable to initialize the owner account from ADMIN_USERNAME.');
+      }
+    }
 
     let initialHandbook = DEFAULT_HANDBOOK;
     if (fs.existsSync(HANDBOOK_FILE)) {

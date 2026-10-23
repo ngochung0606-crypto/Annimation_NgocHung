@@ -67,6 +67,131 @@ interface CampaignDocument {
   date: string;
 }
 
+type AccountRole = 'owner' | 'staff';
+
+interface CurrentUser {
+  username: string;
+  role: AccountRole;
+  mustChangePassword: boolean;
+}
+
+interface StaffAccount {
+  id: string | number;
+  username: string;
+  is_active: boolean;
+  must_change_password: boolean;
+  created_at: string;
+}
+
+interface ReportStats {
+  total: number;
+  last_30_days: number;
+  red: number;
+  yellow: number;
+  green: number;
+  pending: number;
+}
+
+function PasswordChangePanel({
+  required,
+  onChanged
+}: {
+  required: boolean;
+  onChanged: () => void;
+}) {
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
+
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setError('');
+    setSuccess('');
+    if (newPassword.length < 14) {
+      setError('Mật khẩu mới phải có ít nhất 14 ký tự.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setError('Mật khẩu xác nhận không khớp.');
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      const response = await fetch('/api/admin/change-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword, newPassword })
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Không thể đổi mật khẩu.');
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setSuccess('Đã đổi mật khẩu thành công.');
+      onChanged();
+    } catch (changeError) {
+      setError(changeError instanceof Error ? changeError.message : 'Không thể đổi mật khẩu.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="bg-white rounded-[16px] p-4 border border-slate-200 space-y-3">
+      <div>
+        <h4 className="font-bold text-sm text-[#1E3A8A]">
+          {required ? 'Đổi mật khẩu tạm thời' : 'Đổi mật khẩu'}
+        </h4>
+        <p className="text-[11px] text-slate-500 mt-1">
+          Mật khẩu mới cần ít nhất 14 ký tự.
+        </p>
+      </div>
+      <input
+        type="password"
+        autoComplete="current-password"
+        required
+        value={currentPassword}
+        onChange={(event) => setCurrentPassword(event.target.value)}
+        placeholder="Mật khẩu hiện tại"
+        className="w-full bg-slate-50 border border-slate-300 rounded-[10px] p-2.5 text-xs"
+      />
+      <input
+        type="password"
+        autoComplete="new-password"
+        minLength={14}
+        required
+        value={newPassword}
+        onChange={(event) => setNewPassword(event.target.value)}
+        placeholder="Mật khẩu mới (ít nhất 14 ký tự)"
+        className="w-full bg-slate-50 border border-slate-300 rounded-[10px] p-2.5 text-xs"
+      />
+      <input
+        type="password"
+        autoComplete="new-password"
+        minLength={14}
+        required
+        value={confirmPassword}
+        onChange={(event) => setConfirmPassword(event.target.value)}
+        placeholder="Nhập lại mật khẩu mới"
+        className="w-full bg-slate-50 border border-slate-300 rounded-[10px] p-2.5 text-xs"
+      />
+      {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
+      {success && <p role="status" className="text-xs text-emerald-700">{success}</p>}
+      <button
+        type="submit"
+        disabled={isSaving}
+        className="px-4 py-2 bg-[#1E3A8A] text-white text-xs font-bold rounded-[10px] disabled:opacity-50"
+      >
+        {isSaving ? 'Đang lưu...' : 'Lưu mật khẩu mới'}
+      </button>
+    </form>
+  );
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<'report' | 'chat' | 'handbook' | 'station'>('report');
 
@@ -196,7 +321,15 @@ export default function App() {
   const [adminError, setAdminError] = useState('');
   const [reports, setReports] = useState<ReportItem[]>([]);
   const [isLoadingReports, setIsLoadingReports] = useState(false);
-  const [adminSubTab, setAdminSubTab] = useState<'reports' | 'handbook'>('reports');
+  const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
+  const [adminSubTab, setAdminSubTab] = useState<'reports' | 'handbook' | 'accounts' | 'password'>('reports');
+  const [staffAccounts, setStaffAccounts] = useState<StaffAccount[]>([]);
+  const [staffStats, setStaffStats] = useState<ReportStats | null>(null);
+  const [staffStatsError, setStaffStatsError] = useState('');
+  const [newStaffUsername, setNewStaffUsername] = useState('');
+  const [temporaryPassword, setTemporaryPassword] = useState('');
+  const [accountNotice, setAccountNotice] = useState('');
+  const [accountError, setAccountError] = useState('');
 
   // Quản lý Xem & Sửa tin báo
   const [viewingReport, setViewingReport] = useState<ReportItem | null>(null);
@@ -247,14 +380,107 @@ export default function App() {
     return response.json();
   };
 
+  const applyAuthenticatedUser = (user?: CurrentUser) => {
+    if (!user) return;
+    if (user.role === 'staff') {
+      setReports([]);
+      setSelectedReportId(null);
+      setViewingReport(null);
+      setEditingReport(null);
+      setShowPrintModal(null);
+      setManageMode(false);
+      setStaffAccounts([]);
+      setTemporaryPassword('');
+      setAccountNotice('');
+      setAccountError('');
+    }
+    setCurrentUser(user);
+    setIsAuthenticated(true);
+  };
+
+  const handlePasswordChanged = () => {
+    setCurrentUser((user) => user ? { ...user, mustChangePassword: false } : user);
+  };
+
+  const clearAuthenticatedState = () => {
+    setIsAuthenticated(false);
+    setCurrentUser(null);
+    setReports([]);
+    setStaffStats(null);
+    setStaffStatsError('');
+    setStaffAccounts([]);
+    setTemporaryPassword('');
+    setViewingReport(null);
+    setEditingReport(null);
+    setShowPrintModal(null);
+    setPrintableReport(null);
+    setSelectedReportId(null);
+    setManageMode(false);
+  };
+
+  const createStaffAccount = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setAccountError('');
+    setAccountNotice('');
+    setTemporaryPassword('');
+    try {
+      const response = await fetch('/api/admin/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: newStaffUsername })
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Không thể tạo tài khoản.');
+      setNewStaffUsername('');
+      setTemporaryPassword(result.temporaryPassword);
+      setAccountNotice(`Đã tạo tài khoản ${result.user.username}. Hãy chuyển mật khẩu tạm thời cho cán bộ qua kênh an toàn.`);
+      await fetchStaffAccounts();
+    } catch (error) {
+      setAccountError(error instanceof Error ? error.message : 'Không thể tạo tài khoản.');
+    }
+  };
+
+  const changeStaffStatus = async (account: StaffAccount) => {
+    setAccountError('');
+    setAccountNotice('');
+    try {
+      const response = await fetch(`/api/admin/users/${account.id}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isActive: !account.is_active })
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Không thể cập nhật tài khoản.');
+      setAccountNotice(`Đã ${account.is_active ? 'khóa' : 'mở khóa'} tài khoản ${account.username}.`);
+      await fetchStaffAccounts();
+    } catch (error) {
+      setAccountError(error instanceof Error ? error.message : 'Không thể cập nhật tài khoản.');
+    }
+  };
+
+  const resetStaffPassword = async (account: StaffAccount) => {
+    setAccountError('');
+    setAccountNotice('');
+    setTemporaryPassword('');
+    try {
+      const response = await fetch(`/api/admin/users/${account.id}/reset-password`, { method: 'POST' });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Không thể đặt lại mật khẩu.');
+      setTemporaryPassword(result.temporaryPassword);
+      setAccountNotice(`Đã đặt lại mật khẩu cho ${account.username}. Hãy chuyển mật khẩu tạm thời qua kênh an toàn.`);
+      await fetchStaffAccounts();
+    } catch (error) {
+      setAccountError(error instanceof Error ? error.message : 'Không thể đặt lại mật khẩu.');
+    }
+  };
+
   const endAdminSession = async () => {
     try {
       await fetch('/api/admin/logout', { method: 'POST' });
     } catch (err) {
       console.error('Lỗi đăng xuất quản trị:', err);
     } finally {
-      setIsAuthenticated(false);
-      setReports([]);
+      clearAuthenticatedState();
       setAdminUsername('');
       setAdminPassword('');
     }
@@ -263,7 +489,18 @@ export default function App() {
   useEffect(() => {
     fetch('/api/admin/session')
       .then((response) => response.json())
-      .then((data) => setIsAuthenticated(data.authenticated === true))
+      .then((data) => {
+        if (data.authenticated === true && (data.role === 'owner' || data.role === 'staff')) {
+          applyAuthenticatedUser({
+            username: data.username,
+            role: data.role,
+            mustChangePassword: data.mustChangePassword === true
+          });
+        } else {
+          setIsAuthenticated(false);
+          setCurrentUser(null);
+        }
+      })
       .catch((err) => console.error('Lỗi kiểm tra phiên quản trị:', err));
   }, []);
 
@@ -290,12 +527,12 @@ export default function App() {
 
   // Tải danh sách tin báo từ máy chủ (gửi thẳng về admin)
   const fetchReports = async () => {
+    if (currentUser?.role !== 'owner') return;
     setIsLoadingReports(true);
     try {
       const res = await fetch('/api/reports');
       if (res.status === 401) {
-        setIsAuthenticated(false);
-        setReports([]);
+        clearAuthenticatedState();
         return;
       }
       if (!res.ok) throw new Error('Không thể tải tin báo.');
@@ -311,16 +548,60 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (isAuthenticated) {
+    if (isAuthenticated && currentUser?.role === 'owner' && !currentUser.mustChangePassword) {
       fetchReports();
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, currentUser?.role, currentUser?.mustChangePassword]);
 
   useEffect(() => {
-    if (!isAuthenticated || isScreenLocked) return;
+    if (!isAuthenticated || isScreenLocked || currentUser?.role !== 'owner' || currentUser.mustChangePassword) return;
     const interval = window.setInterval(fetchReports, 15000);
     return () => window.clearInterval(interval);
-  }, [isAuthenticated, isScreenLocked]);
+  }, [isAuthenticated, isScreenLocked, currentUser?.role, currentUser?.mustChangePassword]);
+
+  const fetchStaffStats = async () => {
+    setStaffStatsError('');
+    try {
+      const response = await fetch('/api/admin/stats');
+      if (response.status === 401) {
+        clearAuthenticatedState();
+        return;
+      }
+      if (!response.ok) throw new Error('Không thể tải thống kê.');
+      setStaffStats(await response.json());
+    } catch (error) {
+      console.error('Lỗi tải thống kê tổng hợp:', error);
+      setStaffStatsError(error instanceof Error ? error.message : 'Không thể tải thống kê.');
+    }
+  };
+
+  const fetchStaffAccounts = async () => {
+    try {
+      const response = await fetch('/api/admin/users');
+      if (response.status === 401) {
+        clearAuthenticatedState();
+        return;
+      }
+      if (!response.ok) throw new Error('Không thể tải danh sách tài khoản.');
+      const data = await response.json();
+      setStaffAccounts(data.users);
+    } catch (error) {
+      console.error('Lỗi tải tài khoản phụ:', error);
+      setAccountError(error instanceof Error ? error.message : 'Không thể tải danh sách tài khoản.');
+    }
+  };
+
+  useEffect(() => {
+    if (isAuthenticated && currentUser?.role === 'staff' && !currentUser.mustChangePassword) {
+      void fetchStaffStats();
+    }
+  }, [isAuthenticated, currentUser?.role, currentUser?.mustChangePassword]);
+
+  useEffect(() => {
+    if (isAuthenticated && currentUser?.role === 'owner' && !currentUser.mustChangePassword && adminSubTab === 'accounts') {
+      void fetchStaffAccounts();
+    }
+  }, [isAuthenticated, currentUser?.role, currentUser?.mustChangePassword, adminSubTab]);
 
   // Tự động chọn tin báo đầu tiên cho Split-screen trên máy tính
   useEffect(() => {
@@ -331,7 +612,7 @@ export default function App() {
 
   // Bộ đếm thời gian tự động khóa màn hình quản trị sau 3 phút (180 giây) không thao tác (Auto-lock)
   useEffect(() => {
-    if (!isAuthenticated || isScreenLocked) return;
+    if (!isAuthenticated || isScreenLocked || currentUser?.role !== 'owner') return;
 
     let timer: number;
 
@@ -352,7 +633,7 @@ export default function App() {
       window.clearTimeout(timer);
       userActivityEvents.forEach((evt) => window.removeEventListener(evt, resetInactivity));
     };
-  }, [isAuthenticated, isScreenLocked]);
+  }, [isAuthenticated, isScreenLocked, currentUser?.role]);
 
   // Mở khóa màn hình Trực ban
   const handleUnlockScreen = async (e: React.FormEvent) => {
@@ -361,7 +642,7 @@ export default function App() {
     try {
       const data = await authenticateAdmin(unlockUsername, unlockPassword);
       if (data.success) {
-        setIsAuthenticated(true);
+        applyAuthenticatedUser(data.user);
         setIsScreenLocked(false);
         setUnlockUsername('');
         setUnlockPassword('');
@@ -506,7 +787,7 @@ export default function App() {
   // Xác thực quyền quản trị nhanh để thêm/sửa/xóa tài liệu và cẩm nang
   const requireAuth = (action: () => void) => {
     if (isAuthenticated) {
-      action();
+      if (currentUser?.role === 'owner' && !currentUser.mustChangePassword) action();
     } else {
       setPendingAction(() => action);
       setQuickAuthUsername('');
@@ -522,7 +803,13 @@ export default function App() {
     try {
       const data = await authenticateAdmin(quickAuthUsername, quickAuthPassword);
       if (data.success) {
-        setIsAuthenticated(true);
+        const user: CurrentUser | undefined = data.user;
+        applyAuthenticatedUser(user);
+        if (user?.role !== 'owner' || user.mustChangePassword) {
+          setQuickAuthError('Tài khoản này không có quyền quản lý cẩm nang.');
+          setPendingAction(null);
+          return;
+        }
         setManageMode(true);
         setIsQuickAuthOpen(false);
         setQuickAuthUsername('');
@@ -766,7 +1053,7 @@ export default function App() {
     try {
       const data = await authenticateAdmin(adminUsername, adminPassword);
       if (data.success) {
-        setIsAuthenticated(true);
+        applyAuthenticatedUser(data.user);
         setAdminUsername('');
         setAdminPassword('');
         // Xóa hoàn toàn mọi lịch sử chat trước đó khi đăng nhập quản trị
@@ -1783,24 +2070,26 @@ Trưởng Công an xã: Trung tá Lê Quang Minh`;
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    onClick={() => {
-                      if (!isAuthenticated) {
-                        requireAuth(() => setManageMode(true));
-                      } else {
-                        setManageMode(!manageMode);
-                      }
-                    }}
-                    className={`px-3 py-1.5 text-xs font-bold rounded-[10px] transition flex items-center gap-1.5 border cursor-pointer ${
-                      manageMode && isAuthenticated
-                        ? 'bg-amber-500 text-white border-amber-600 shadow-xs'
-                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200 border-slate-300'
-                    }`}
-                    title="Bật/Tắt chế độ thêm, sửa, xóa tài liệu"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    <span>{manageMode && isAuthenticated ? 'Đang mở chế độ Sửa/Xóa' : 'Bật chế độ Quản lý'}</span>
-                  </button>
+                  {currentUser?.role !== 'staff' && (
+                    <button
+                      onClick={() => {
+                        if (!isAuthenticated) {
+                          requireAuth(() => setManageMode(true));
+                        } else if (currentUser?.role === 'owner' && !currentUser.mustChangePassword) {
+                          setManageMode(!manageMode);
+                        }
+                      }}
+                      className={`px-3 py-1.5 text-xs font-bold rounded-[10px] transition flex items-center gap-1.5 border cursor-pointer ${
+                        manageMode && isAuthenticated
+                          ? 'bg-amber-500 text-white border-amber-600 shadow-xs'
+                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200 border-slate-300'
+                      }`}
+                      title="Bật/Tắt chế độ thêm, sửa, xóa tài liệu"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      <span>{manageMode && isAuthenticated ? 'Đang mở chế độ Sửa/Xóa' : 'Bật chế độ Quản lý'}</span>
+                    </button>
+                  )}
 
                   <button
                     onClick={fetchHandbook}
@@ -2157,9 +2446,9 @@ Trưởng Công an xã: Trung tá Lê Quang Minh`;
                 <div className="w-12 h-12 bg-blue-50 text-[#1E3A8A] rounded-[14px] flex items-center justify-center mx-auto mb-3">
                   <Lock className="w-6 h-6" />
                 </div>
-                <h3 className="text-base font-bold text-[#1E3A8A] mb-1">Quản Trị Viên</h3>
+                <h3 className="text-base font-bold text-[#1E3A8A] mb-1">Đăng nhập hệ thống</h3>
                 <p className="text-xs text-slate-500 mb-4">
-                  Khu vực nghiệp vụ: Tiếp nhận tin báo & Cập nhật cẩm nang cho Trợ lý ảo
+                  Quản trị viên và cán bộ được cấp tài khoản có thể đăng nhập tại đây
                 </p>
 
                 <form onSubmit={handleAdminAuth} className="space-y-3">
@@ -2206,7 +2495,7 @@ Trưởng Công an xã: Trung tá Lê Quang Minh`;
                     type="submit"
                     className="w-full py-2.5 bg-[#1E3A8A] hover:bg-[#172554] text-white font-bold text-xs sm:text-sm rounded-[14px] transition shadow-xs"
                   >
-                    Đăng nhập Quản trị viên
+                    Đăng nhập
                   </button>
                 </form>
               </div>
@@ -2223,13 +2512,18 @@ Trưởng Công an xã: Trung tá Lê Quang Minh`;
                         Trạm Trực Ban Công An Xã Đông Giang
                       </h3>
                       <span className="text-[10px] bg-emerald-50 text-emerald-800 font-extrabold px-2 py-0.5 rounded-full border border-emerald-200 hidden sm:inline">
-                        Túc trực 24/7
+                        {currentUser?.role === 'owner' ? 'Quản trị viên chính' : 'Cán bộ'}
                       </span>
                     </div>
-                    <p className="text-[11px] text-slate-500 mt-0.5">Hệ thống nghiệp vụ Tiếp nhận & Can thiệp bảo vệ trẻ em trên không gian mạng</p>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      {currentUser?.username} · {currentUser?.role === 'owner'
+                        ? 'Quản lý tin báo, cẩm nang và tài khoản cán bộ'
+                        : 'Chỉ xem thống kê tổng hợp và cẩm nang'}
+                    </p>
                   </div>
                   <div className="flex items-center gap-2">
-                    <button
+                    {currentUser?.role === 'owner' && (
+                      <button
                       onClick={() => {
                         void endAdminSession();
                         setIsScreenLocked(true);
@@ -2239,11 +2533,16 @@ Trưởng Công an xã: Trung tá Lê Quang Minh`;
                     >
                       <Lock className="w-3.5 h-3.5 text-amber-600" />
                       <span className="hidden sm:inline">Khóa màn hình</span>
-                    </button>
+                      </button>
+                    )}
                     <button
                       onClick={() => {
-                        fetchReports();
-                        fetchHandbook();
+                        if (currentUser?.role === 'owner') {
+                          void fetchReports();
+                          void fetchHandbook();
+                        } else {
+                          void fetchStaffStats();
+                        }
                       }}
                       className="p-1.5 text-slate-500 hover:text-[#1E3A8A] rounded-[10px] border border-slate-200"
                       title="Làm mới dữ liệu"
@@ -2265,6 +2564,51 @@ Trưởng Công an xã: Trung tá Lê Quang Minh`;
                   </div>
                 </div>
 
+                {currentUser?.mustChangePassword ? (
+                  <PasswordChangePanel required onChanged={handlePasswordChanged} />
+                ) : currentUser?.role === 'staff' ? (
+                  <div className="space-y-3">
+                    <section className="bg-white rounded-[16px] p-4 border border-slate-200 shadow-sm">
+                      <div className="flex items-center justify-between gap-2 mb-3">
+                        <div>
+                          <h4 className="font-bold text-[#1E3A8A] text-sm">Thống kê tổng hợp</h4>
+                          <p className="text-[11px] text-slate-500">Không hiển thị nội dung tin báo hoặc thông tin cá nhân.</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void fetchStaffStats()}
+                          className="px-3 py-1.5 bg-slate-100 text-slate-700 text-xs font-bold rounded-lg"
+                        >
+                          Làm mới
+                        </button>
+                      </div>
+                      {staffStatsError && (
+                        <p role="alert" className="text-xs text-red-700 mb-2">{staffStatsError}</p>
+                      )}
+                      {staffStats ? (
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                          {[
+                            ['Tổng số tin', staffStats.total],
+                            ['30 ngày gần đây', staffStats.last_30_days],
+                            ['Mức ĐỎ', staffStats.red],
+                            ['Mức VÀNG', staffStats.yellow],
+                            ['Mức XANH', staffStats.green],
+                            ['Chờ xử lý', staffStats.pending]
+                          ].map(([label, value]) => (
+                            <div key={label} className="bg-slate-50 rounded-xl border border-slate-200 p-3">
+                              <div className="text-[11px] text-slate-500">{label}</div>
+                              <div className="text-lg font-black text-slate-800">{value}</div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        !staffStatsError && <p className="text-xs text-slate-500">Chưa có dữ liệu thống kê.</p>
+                      )}
+                    </section>
+                    <PasswordChangePanel onChanged={handlePasswordChanged} required={false} />
+                  </div>
+                ) : (
+                  <>
                 {/* THANH ĐIỀU HƯỚNG PHÂN HỆ QUẢN TRỊ: SỔ TIN BÁO vs CẬP NHẬT CẨM NANG & TRỢ LÝ ẢO */}
                 <div className="bg-slate-200/80 p-1 rounded-[14px] flex gap-1 border border-slate-200">
                   <button
@@ -2286,6 +2630,26 @@ Trưởng Công an xã: Trung tá Lê Quang Minh`;
                     }`}
                   >
                     📚 Cập Nhật Cẩm Nang & Trợ Lý Ảo ({handbookCards.length})
+                  </button>
+                  <button
+                    onClick={() => setAdminSubTab('accounts')}
+                    className={`flex-1 py-2 text-xs font-bold rounded-[10px] transition text-center ${
+                      adminSubTab === 'accounts'
+                        ? 'bg-white text-[#1E3A8A] shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    👥 Tài khoản cán bộ
+                  </button>
+                  <button
+                    onClick={() => setAdminSubTab('password')}
+                    className={`flex-1 py-2 text-xs font-bold rounded-[10px] transition text-center ${
+                      adminSubTab === 'password'
+                        ? 'bg-white text-[#1E3A8A] shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    🔐 Đổi mật khẩu
                   </button>
                 </div>
 
@@ -2779,6 +3143,114 @@ Trưởng Công an xã: Trung tá Lê Quang Minh`;
                     </div>
                   </div>
                 )}
+                {adminSubTab === 'accounts' && (
+                  <div className="space-y-3">
+                    <section className="bg-white rounded-[16px] p-4 border border-slate-200 shadow-sm">
+                      <h4 className="font-bold text-[#1E3A8A] text-sm mb-1">Tạo tài khoản cán bộ</h4>
+                      <p className="text-[11px] text-slate-500 mb-3">
+                        Tài khoản chỉ xem thống kê tổng hợp và cẩm nang; mật khẩu tạm chỉ hiển thị một lần.
+                      </p>
+                      <form onSubmit={createStaffAccount} className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          value={newStaffUsername}
+                          onChange={(event) => setNewStaffUsername(event.target.value)}
+                          required
+                          minLength={3}
+                          maxLength={32}
+                          pattern="[A-Za-z0-9][A-Za-z0-9._-]{2,31}"
+                          placeholder="Tên đăng nhập (3–32 ký tự)"
+                          className="flex-1 bg-slate-50 border border-slate-300 rounded-[10px] p-2.5 text-xs"
+                        />
+                        <button
+                          type="submit"
+                          className="px-4 py-2.5 bg-[#1E3A8A] text-white text-xs font-bold rounded-[10px]"
+                        >
+                          Tạo tài khoản
+                        </button>
+                      </form>
+                    </section>
+
+                    {accountError && (
+                      <p role="alert" className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-xl text-xs">
+                        {accountError}
+                      </p>
+                    )}
+                    {accountNotice && (
+                      <p role="status" className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs">
+                        {accountNotice}
+                      </p>
+                    )}
+                    {temporaryPassword && (
+                      <section className="bg-amber-50 border border-amber-300 rounded-[14px] p-4 space-y-2">
+                        <p className="text-xs font-bold text-amber-900">Mật khẩu tạm thời — hãy gửi riêng cho cán bộ</p>
+                        <code className="block break-all select-all bg-white border border-amber-200 rounded-lg p-3 text-sm">
+                          {temporaryPassword}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={() => setTemporaryPassword('')}
+                          className="text-xs font-bold text-amber-900 underline"
+                        >
+                          Đã lưu an toàn, ẩn mật khẩu
+                        </button>
+                      </section>
+                    )}
+
+                    <section className="bg-white rounded-[16px] p-4 border border-slate-200 shadow-sm">
+                      <div className="flex items-center justify-between mb-3">
+                        <h4 className="font-bold text-[#1E3A8A] text-sm">Tài khoản cán bộ</h4>
+                        <button
+                          type="button"
+                          onClick={() => void fetchStaffAccounts()}
+                          className="text-xs font-bold text-slate-600 hover:text-[#1E3A8A]"
+                        >
+                          Làm mới
+                        </button>
+                      </div>
+                      {staffAccounts.length === 0 ? (
+                        <p className="text-xs text-slate-500">Chưa có tài khoản cán bộ.</p>
+                      ) : (
+                        <div className="space-y-2">
+                          {staffAccounts.map((account) => (
+                            <div
+                              key={account.id}
+                              className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 bg-slate-50 border border-slate-200 rounded-xl"
+                            >
+                              <div>
+                                <div className="font-bold text-xs text-slate-800">{account.username}</div>
+                                <div className="text-[10px] text-slate-500">
+                                  {account.is_active ? 'Đang hoạt động' : 'Đã khóa'}
+                                  {account.must_change_password ? ' · Chờ đổi mật khẩu tạm' : ''}
+                                </div>
+                              </div>
+                              <div className="flex gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => void changeStaffStatus(account)}
+                                  className="px-3 py-1.5 bg-white border border-slate-300 text-xs font-bold rounded-lg"
+                                >
+                                  {account.is_active ? 'Khóa' : 'Mở khóa'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void resetStaffPassword(account)}
+                                  className="px-3 py-1.5 bg-white border border-slate-300 text-xs font-bold rounded-lg"
+                                >
+                                  Đặt lại mật khẩu
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </section>
+                  </div>
+                )}
+                {adminSubTab === 'password' && (
+                  <PasswordChangePanel required={false} onChanged={handlePasswordChanged} />
+                )}
+                  </>
+                )}
               </div>
             )}
           </div>
@@ -2786,7 +3258,7 @@ Trưởng Công an xã: Trung tá Lê Quang Minh`;
       </div>
 
       {/* MODAL XEM CHI TIẾT TIN BÁO (TÍNH NĂNG "XEM") */}
-      {viewingReport && (
+      {viewingReport && isAuthenticated && currentUser?.role === 'owner' && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 animate-fadeIn">
           <div className="bg-[#FFFFFF] rounded-[24px] max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-center justify-between border-b pb-3">
@@ -2866,7 +3338,7 @@ Trưởng Công an xã: Trung tá Lê Quang Minh`;
       )}
 
       {/* MODAL SỬA TIN BÁO (TÍNH NĂNG "SỬA") */}
-      {editingReport && (
+      {editingReport && isAuthenticated && currentUser?.role === 'owner' && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 animate-fadeIn">
           <div className="bg-[#FFFFFF] rounded-[24px] max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-center justify-between border-b pb-3">
@@ -3436,7 +3908,7 @@ Trưởng Công an xã: Trung tá Lê Quang Minh`;
       </div>
 
       {/* MODAL XEM TRƯỚC VĂN BẢN & XUẤT HỒ SƠ NGHIỆP VỤ */}
-      {showPrintModal && (
+      {showPrintModal && isAuthenticated && currentUser?.role === 'owner' && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 animate-fadeIn">
           <div className="bg-white rounded-[24px] max-w-2xl w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[90vh] flex flex-col">
             <div className="flex items-center justify-between border-b pb-3 shrink-0">
