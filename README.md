@@ -18,7 +18,7 @@ Nếu không cấu hình `DATABASE_URL`, môi trường phát triển dùng các
 Blueprint tạo một Render Free Web Service; cơ sở dữ liệu PostgreSQL được tạo riêng trên Neon Free để tránh Render Free PostgreSQL hết hạn sau 30 ngày. Cấu hình này chỉ dành cho thử nghiệm với dữ liệu giả/đã ẩn danh, không dùng cho hệ thống nghiệp vụ hay dữ liệu thật. Trước khi tạo tài nguyên, kiểm tra lại điều khoản, hạn mức và giá hiện hành trên trang chính thức của [Render](https://render.com/docs/free) và [Neon](https://neon.com/pricing).
 
 1. Đưa mã nguồn lên một Git repository riêng tư, không công khai.
-2. Tạo một project PostgreSQL trên Neon Free. Chọn region gần ứng dụng nhất nếu có; lưu connection string dạng pooled, có `sslmode=require`, và giữ bí mật.
+2. Tạo một project PostgreSQL trên Neon Free ở cùng region với ứng dụng Render (Ohio theo Blueprint hiện tại); lưu connection string dạng pooled, có `sslmode=require`, và giữ bí mật.
 3. Tạo Blueprint từ repository trên Render. Chỉ tạo Web Service Free; xác nhận không có dịch vụ trả phí trước khi tiếp tục.
 4. Trong Environment của Render, nhập `DATABASE_URL` bằng connection string Neon, `ADMIN_USERNAME` và mật khẩu mạnh duy nhất cho quản trị viên. Render tự tạo `SESSION_SECRET`. Không gửi các giá trị bí mật qua cuộc trò chuyện hoặc đưa chúng vào Git.
 5. Không cấu hình `GEMINI_API_KEY` để tránh gửi nội dung tới Gemini hoặc phát sinh phí AI.

@@ -3,7 +3,7 @@ services:
     name: niem-tin-so-dong-giang
     runtime: node
     plan: free
-    region: singapore
+    region: ohio
     buildCommand: npm ci && npm run build
     startCommand: npm start
     healthCheckPath: /health
