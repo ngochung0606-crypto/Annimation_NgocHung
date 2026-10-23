@@ -1,0 +1,61 @@
+{
+  "cards": [
+    {
+      "id": "hb-01",
+      "title": "1. Bị đe dọa hoặc Tống tiền",
+      "level": "ĐỎ",
+      "points": [
+        "Tuyệt đối không chuyển tiền và không gửi thêm bất kỳ hình ảnh nào.",
+        "Chụp lại toàn bộ màn hình tin nhắn, nick đối tượng làm bằng chứng.",
+        "Báo ngay cho Công an xã Đông Giang hoặc gọi Tổng đài Quốc gia 111."
+      ]
+    },
+    {
+      "id": "hb-02",
+      "title": "2. Bảo mật & Phòng ngừa lừa đảo",
+      "level": "XANH",
+      "points": [
+        "Giữ kín mã OTP và mật khẩu tài khoản cá nhân, tuyệt đối không cung cấp cho người lạ.",
+        "Cảnh giác trước chiêu trò tặng quà, nhận thưởng hoặc nạp tiền làm nhiệm vụ kiếm hoa hồng.",
+        "Cài đặt xác thực 2 lớp (2FA) cho Zalo, Facebook, TikTok và tài khoản mạng xã hội."
+      ]
+    },
+    {
+      "id": "hb-03",
+      "title": "3. Bị lập nhóm nói xấu, bôi nhọ",
+      "level": "VÀNG",
+      "points": [
+        "Không đôi co cãi vã trên mạng nhằm tránh để kẻ xấu kích động leo thang.",
+        "Lưu giữ bằng chứng gồm bài viết xúc phạm, hình ảnh chế giễu và đường link liên quan.",
+        "Chia sẻ với thầy cô chủ nhiệm, phụ huynh hoặc báo Công an xã để có biện pháp can thiệp kịp thời."
+      ]
+    }
+  ],
+  "customNotes": "Nguyên tắc cốt lõi: Nạn nhân (học sinh/phụ huynh) hoàn toàn không có lỗi, kẻ đe dọa cưỡng bức mới là người vi phạm pháp luật. Trợ lý ảo căn cứ tuyệt đối vào các bước trong Cẩm nang để hướng dẫn hành động tức thì: ngăn chặn chuyển tiền/gửi ảnh, lưu giữ chứng cứ và để Công an xã Đông Giang bảo vệ.",
+  "documents": [
+    {
+      "id": "doc-01",
+      "title": "Kho Dữ Liệu Gốc Chiến Dịch \"Không Một Mình 2026\"",
+      "type": "drive",
+      "url": "https://drive.google.com/drive/folders/151o0PXF0I0prx2MLJZu5G2g-eI6ZchQ2?zarsrc=1303",
+      "description": "Toàn bộ hồ sơ cẩm nang, tài liệu tuyên truyền, slide tập huấn và infographic chiến dịch.",
+      "date": "2026-03-01"
+    },
+    {
+      "id": "doc-02",
+      "title": "Tài liệu tổng quan Chiến dịch Không Một Mình (PDF)",
+      "type": "pdf",
+      "url": "/api/document/campaign-pdf",
+      "description": "Tài liệu nghiệp vụ phòng chống tống tiền, bôi nhọ trên không gian mạng ban hành năm 2026.",
+      "date": "2026-03-01"
+    },
+    {
+      "id": "doc-03",
+      "title": "Quy chuẩn ứng xử và kỹ năng 4 Không - 3 Nên cho học sinh",
+      "type": "link",
+      "url": "https://drive.google.com/drive/folders/151o0PXF0I0prx2MLJZu5G2g-eI6ZchQ2?zarsrc=1303",
+      "description": "Sổ tay hướng dẫn an toàn số, kỹ năng phòng tránh cạm bẫy lừa đảo trực tuyến.",
+      "date": "2026-03-05"
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Niềm Tin Số Đông Giang",
+  "description": "Ứng dụng hỗ trợ ẩn danh bảo vệ trẻ em và phụ huynh trên không gian mạng - Chiến dịch Không Một Mình - Đông Giang 2026. Bản quyền ý tưởng & phát triển • Tác giả: Ngọc Hưng, CB CAX Đông Giang, tỉnh Lâm Đồng.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
