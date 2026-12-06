@@ -163,7 +163,51 @@ table{width:100%;border-collapse:collapse}td,th{border:1px solid #e4dac8;padding
 .chat-chips button:hover{background:#b71c1c;color:#ffd700}
 .chat-inp{display:flex;gap:6px;padding:8px 10px;background:#fff;border-top:1px solid #e4dac8}
 .chat-inp input{margin:0;flex:1}
-@media(max-width:780px){.layout{flex-direction:column}aside{width:100%;display:flex;overflow-x:auto;padding:0}aside button{white-space:nowrap;border-bottom:0;border-right:1px solid #f0e8da}}
+@media(max-width:780px){
+  body{padding-bottom:84px}
+  .dcsvn-top{padding:4px 10px;font-size:11.5px;gap:5px}
+  .user-bar{width:100%;justify-content:space-between;padding:5px 8px;font-size:11.5px}
+  .dcsvn-hdr{padding:9px 12px;gap:10px}
+  .ace-brand{gap:10px}
+  .flag-anim{height:38px;width:95px}
+  .hdr-lotus{display:none}
+  .brand-txt h1{font-size:13.5px;line-height:1.3}
+  .brand-txt small{font-size:11px;line-height:1.3}
+  nav.hm-nav{justify-content:flex-start;flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding:0 4px}
+  nav.hm-nav::-webkit-scrollbar{display:none}
+  nav.hm-nav button{padding:9px 11px;font-size:12px;flex-shrink:0}
+  .wrap-main,.wrap-main.wide{margin:10px auto;padding:0 8px}
+  .card{padding:12px;margin-bottom:10px}
+  .card h2,.card h3{font-size:15px}
+  .subj-bar{padding:9px 11px;gap:6px}
+  .subj-bar select{max-width:100%!important;width:100%}
+  table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .hero{gap:10px}
+  .hero-img-box{width:100%;max-width:240px;height:130px;margin:0 auto}
+  .hero-q blockquote{font-size:15px}
+  .portal-hero,.nxb-hero{padding:13px 14px}
+  .portal-hero::after{width:110px;height:60px;opacity:.45}
+  .flip{min-height:170px;padding:18px;font-size:16px}
+  .slide-cnt{padding:18px}
+  .slide-cnt h2{font-size:19px}
+  .slide-cnt li{font-size:14.5px;padding:9px 11px}
+  .mm-wrap{min-height:360px;max-height:72vh;padding:10px;-webkit-overflow-scrolling:touch}
+  .mm-stage{align-items:flex-start;gap:24px;padding:8px}
+  .mm-center{width:170px;padding:10px}
+  .mm-tree-box{padding-left:8px;margin:4px 0}
+  .mm-tree-t{font-size:12.5px;padding:5px 8px;word-break:break-word}
+  .mm-leaf{margin:4px 0 4px 8px;font-size:12.5px;padding:5px 8px;word-break:break-word}
+  .author-badge{left:8px;right:8px;bottom:6px;text-align:center;font-size:10.5px;padding:4px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .chat-fab{bottom:36px;right:10px;padding:8px 13px;font-size:12.5px}
+  .chat-box{left:8px;right:8px;bottom:38px;width:auto;max-width:none;height:70vh}
+}
+@media(max-width:480px){
+  .q-grid,.subj-grid,.lib-grid,.nxb-grid{grid-template-columns:1fr}
+  .login-wrap{border-radius:6px}
+  .login-banner{height:82px}
+  .login-head .red{font-size:16px}
+  .login-body{padding:8px 14px 16px}
+}
 </style></head><body>
 <div class="dcsvn-top"><marquee scrollamount="3" style="flex:1;min-width:200px">⭐ Đẩy mạnh học tập, thực hành tư tưởng, đạo đức, phương pháp, phong cách Hồ Chí Minh trong giai đoạn phát triển mới ⭐</marquee><div id="ubar"></div></div>
 <div class="dcsvn-hdr"><div class="ace-brand"><canvas id="flagCanvas" class="flag-anim" width="140" height="56" aria-label="Cờ Đảng - Cờ Tổ quốc"></canvas><div class="brand-txt"><h1>KÊNH THÔNG TIN ĐIỆN TỬ ÔN TẬP KIẾN THỨC TCCT K13B, LÂM ĐỒNG</h1><small>Hệ thống hóa kiến thức • Sơ đồ tư duy 20 cấp • Tủ sách điện tử • Văn kiện ĐCSVN • Tra cứu điểm thi</small></div></div><img class="hdr-lotus" src="img/hcm_lotus.png" alt="Hoa sen Việt Nam"></div>
@@ -2479,7 +2523,7 @@ const saveScores=()=>localStorage.setItem("tcct_scores",JSON.stringify(scores));
 const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
 const fmtLeaf=s=>{const i=s.indexOf(":");return (i>0&&i<55)?`<b>${esc(s.slice(0,i+1))}</b>${esc(s.slice(i+1))}`:esc(s);};
 const shuffle=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
-let tab="home",curSubjId=1,topic="all",deck=[],idx=0,back=false,onlyUn=false,quiz=null,searchQ="",mmBai="1",mmMode="visual",mmZoom=1,mmFold={},qaBai="all",qaOpen={},qIdx=0,showAllQ=true,libCat="all",libQ="",uSearch="",docCat="all",docQ="",scUser="",uploadSubjId=1,readerFont=15;
+let tab="home",curSubjId=1,topic="all",deck=[],idx=0,back=false,onlyUn=false,quiz=null,searchQ="",mmBai="1",mmMode=(window.innerWidth<=780?"tree":"visual"),mmZoom=(window.innerWidth<=780?0.6:1),mmFold={},qaBai="all",qaOpen={},qIdx=0,showAllQ=true,libCat="all",libQ="",uSearch="",docCat="all",docQ="",scUser="",uploadSubjId=1,readerFont=15;
 
 const curSubj=()=>SUBJECTS.find(s=>s.id===curSubjId)||SUBJECTS[0];
 const subjTopics=()=>{const s=curSubj();return [...new Set(store.filter(c=>c.t.startsWith(s.topicPrefix)).map(c=>c.t))].sort();};
@@ -2494,6 +2538,7 @@ function nav(){
   $("#nav").style.display="";
   $("#ubar").innerHTML=`<div class="user-bar"><span>Xin chào: <b>${esc(curUser.name)}</b> (${esc(curUser.group)})</span><button class="btn" style="padding:3px 8px;font-size:12px" onclick="openPassModal()">Đổi MK</button><button class="btn red" style="padding:3px 8px;font-size:12px" onclick="logout()">Thoát</button></div>`;
   $("#nav").innerHTML=Object.entries(getTabs()).map(([k,v])=>`<button class="${k==tab?"on":""}" onclick="go('${k}')">${v}</button>`).join("");
+  const actBtn=$("#nav button.on");if(actBtn&&actBtn.scrollIntoView)actBtn.scrollIntoView({inline:"center",block:"nearest"});
 }
 function go(t){if(quizTimer){clearInterval(quizTimer);quizTimer=null;}tab=t;if(t=="cards"){deck=shuffle(onlyUn?subjPool().filter(c=>prog[c.id]!=1):subjPool());idx=0;back=false}if(t=="quiz")quiz=null;render()}
 function subjSelectBar(){
